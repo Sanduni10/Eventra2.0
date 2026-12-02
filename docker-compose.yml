@@ -1,0 +1,53 @@
+x-common: &common
+  restart: unless-stopped
+  depends_on:
+    postgres: {condition: service_healthy}
+    rabbitmq: {condition: service_healthy}
+x-env: &env
+  JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+  RABBITMQ_URL: amqp://eventra:eventra@rabbitmq:5672
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: eventra, POSTGRES_PASSWORD: eventra}
+    volumes: [pgdata:/var/lib/postgresql/data, ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U eventra"], interval: 5s, retries: 20}
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment: {RABBITMQ_DEFAULT_USER: eventra, RABBITMQ_DEFAULT_PASS: eventra}
+    ports: ["15673:15672"]
+    volumes: [mqdata:/var/lib/rabbitmq]
+    healthcheck: {test: rabbitmq-diagnostics -q ping, interval: 10s, retries: 20}
+  api-gateway:
+    image: nginx:alpine
+    ports: ["8081:80"]
+    volumes: [./infrastructure/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro, ./frontend:/usr/share/nginx/html:ro]
+    depends_on: [user-service, catalog-service, event-service, booking-service, payment-service, notification-service]
+    restart: unless-stopped
+  user-service:
+    <<: *common
+    build: {context: ./backend, args: {SERVICE: user-service}}
+    environment: {<<: *env, DATABASE_URL: "postgres://eventra:eventra@postgres:5432/user_db"}
+  catalog-service:
+    <<: *common
+    build: {context: ./backend, args: {SERVICE: catalog-service}}
+    environment: {<<: *env, DATABASE_URL: "postgres://eventra:eventra@postgres:5432/catalog_db"}
+  event-service:
+    <<: *common
+    build: {context: ./backend, args: {SERVICE: event-service}}
+    environment: {<<: *env, DATABASE_URL: "postgres://eventra:eventra@postgres:5432/event_db"}
+  booking-service:
+    <<: *common
+    build: {context: ./backend, args: {SERVICE: booking-service}}
+    environment: {<<: *env, DATABASE_URL: "postgres://eventra:eventra@postgres:5432/booking_db"}
+  payment-service:
+    <<: *common
+    build: {context: ./backend, args: {SERVICE: payment-service}}
+    environment: {<<: *env, DATABASE_URL: "postgres://eventra:eventra@postgres:5432/payment_db"}
+  notification-service:
+    <<: *common
+    build: {context: ./backend, args: {SERVICE: notification-service}}
+    environment: {<<: *env, DATABASE_URL: "postgres://eventra:eventra@postgres:5432/notification_db"}
+volumes:
+  pgdata:
+  mqdata:
